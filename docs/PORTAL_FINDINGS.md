@@ -1,6 +1,9 @@
 # CERSAI Portal Inspection
 
 Inspected on 2026-12-22 without submitting a search and without solving any CAPTCHA.
+
+**The portal returns HTTP 403 to headless browsers.** The worker runs a normal, visible browser
+window, which the user needs anyway for the payment step.
 Field IDs come from the live DOM. The flow and endpoints come from the portal's own public JavaScript
 (`/CERSAI/fragments/PostLoginManagement/assetBasedSearchFragment/component/assetBasedSearch.js`).
 
@@ -65,7 +68,8 @@ imo, mmsi, make, model, serialNum, addressLine1-3, diaryNumber, patentNumber, li
 At least one of Survey/Municipal no., Plot no. or House/Flat no. is required.
 `#SurveyNumber`, `#PlotNumber`, `#House/FlatNumber`, `#FloorNo` (-3…100), `#BuildingNumber`, `#NameoftheProject`,
 `#StreetNumber`, `#Pocket`, `#Locality/Sector`, `#immovableAssetAddressstate` (required), `#immovableAssetAddressdistrictName`,
-`#immovableAssetAddresscitytown`, `#immovableAssetAddresspincode`
+`#immovableAssetAddresscitytown`, `#immovableAssetAddresspincode`.
+District, City/Town/Village and PIN become **mandatory once a State is chosen** (observed in a dry run; District is free text).
 
 **Movable:** `#assetType` Vehicle | Equipment and Machinery | Inventory (incl. Receivables) | Others
 - Vehicle → `#vehicleType` (required) Two-Wheeler | Three-wheeler | Car, Jeep, Van | LCV / Minibus | Bus / Truck | Multi-Axle Vehicle | Ship | Yacht | Aircraft | Others
@@ -93,7 +97,7 @@ Society, AOP, BOI, Trust, LLP, Government Bodies, Not Categorised. `#assetCatego
 - Indian Company / Foreign Company / LLP also: `#incorporationDate`
 
 ### Search Report
-`#SearchReferenceNumber`, `#transactionId`, `#jcaptcha1`
+`#SearchReferenceNumber` **or** `#transactionId` (filling one disables the other), then `#jcaptcha1`.
 
 ## What the task asks for that the portal does not offer publicly
 - **Search by Security Interest Registration Number:** no public form. Reports can be fetched again by Search Reference No. + Transaction ID.

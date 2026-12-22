@@ -21,7 +21,12 @@ class Settings(BaseSettings):
 
     # Worker
     portal_base_url: str = "https://www.cersai.org.in/CERSAI"
-    headless: bool = False  # payment needs a visible browser window
+    # The portal answers 403 to headless browsers, and the user needs the window to pay,
+    # so the worker runs a visible browser.
+    headless: bool = False
+    # "" = Playwright's bundled Chromium; "msedge" / "chrome" = the installed browser
+    # (useful on Windows when Smart App Control blocks the downloaded Chromium).
+    browser_channel: str = ""
     slow_mo_ms: int = 150
     worker_poll_seconds: float = 2.0
     nav_timeout_ms: int = 45_000
