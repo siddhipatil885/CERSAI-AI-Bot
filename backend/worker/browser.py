@@ -18,7 +18,11 @@ SESSION_LOST = re.compile(r"somethingwentwrong|sessionexpired|login\.prg", re.I)
 
 
 class PortalError(Exception):
-    """The portal rejected the input or is not showing the expected page."""
+    """The portal rejected the input or a manual step was not completed. Not retried automatically."""
+
+
+class SessionLost(Exception):
+    """Portal session expired or an unexpected page appeared. Retried if no fee was paid yet."""
 
 
 def launch(pw: Playwright, s: Settings) -> Browser:
@@ -42,8 +46,11 @@ class PortalBrowser:
             raise PortalError("Portal returned 403 Forbidden (it blocks headless browsers; set HEADLESS=false)")
         self.page.wait_for_load_state("networkidle")
         self.dismiss_popups()
+        self.check_session()
+
+    def check_session(self) -> None:
         if SESSION_LOST.search(self.page.url):
-            raise PortalError(f"Portal redirected to {self.page.url}")
+            raise SessionLost(f"Portal redirected to {self.page.url}")
 
     def dismiss_popups(self) -> None:
         """Close the announcement modals if one is covering the form."""
