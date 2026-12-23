@@ -92,7 +92,16 @@ class CersaiBot(PortalBrowser):
                                         timeout=15_000)
             shot = self.job.dir / f"captcha_{attempt}.png"
             img.screenshot(path=str(shot))
-            answer = self.job.wait_captcha(self.page, shot, attempt)
+            before = self.capture.mark()
+            answer = self.job.wait_captcha(
+                self.page, shot, attempt,
+                answered_in_browser=lambda: any(
+                    e.ok and any(s in e.endpoint for s in success) for e in self.capture.since(before)),
+            )
+            if answer is None:
+                self.job.log("CAPTCHA was entered directly in the bot window; continuing", step="captcha",
+                             page=self.page)
+                return
 
             self.field(captcha_input).fill(answer)
             submit = self.visible_button(r"^\s*submit\s*$")
@@ -246,7 +255,7 @@ class CersaiBot(PortalBrowser):
                 mark = self.capture.mark()
                 btn.click()
                 got = self._wait_for(lambda: self.capture.has("selectedAssetDetailsAction", mark)
-                                     or self.capture.has("cersaisearch_SearchResultAction", mark), 25)
+                                     or self.capture.has("cersaisearch/SearchResultAction", mark), 25)
                 self.job.log(f"Row {i + 1}: details {'captured' if got else 'not received'}",
                              level="INFO" if got else "WARN", step="details", page=self.page)
                 back = self.visible_button(r"go\s*back|^\s*back\s*$")

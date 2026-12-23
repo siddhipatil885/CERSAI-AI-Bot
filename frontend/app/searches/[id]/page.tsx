@@ -174,7 +174,7 @@ function CaptchaPanel({ job, onDone }: { job: SearchDetail; onDone: (j: SearchDe
   return (
     <form className="card" onSubmit={submit}>
       <h2>Enter the CAPTCHA</h2>
-      <p className="muted small">This is the portal&apos;s own CAPTCHA, taken from the bot&apos;s browser. It&apos;s case-sensitive.
+      <p className="muted small">This is the portal&apos;s own CAPTCHA, taken from the bot&apos;s browser. It&apos;s case-sensitive. (Typing it in the bot&apos;s own browser window and clicking Submit there works too.)
         {attempt > 1 && " The last answer was rejected, so the portal showed a new image."}</p>
       <div className="row">
         {/* eslint-disable-next-line @next/next/no-img-element */}

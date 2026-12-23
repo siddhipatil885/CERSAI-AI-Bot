@@ -15,7 +15,9 @@ from app.models import PortalPayload, SearchRequest
 from app.services import ingest
 from app.services.normalize import is_error, parse_envelope
 
-WATCHED = ("cersaisearch_", "CaptchaHashValidation")
+# The portal's tcsServeComm.rest() maps url "cersaisearch_performSearchAction" to
+# "SERVICES/cersaisearch/performSearchAction".
+WATCHED = ("/cersaisearch/", "CaptchaHashValidation")
 
 
 @dataclass
@@ -64,7 +66,8 @@ class Capture:
         url = resp.url
         if not any(w in url for w in WATCHED):
             return
-        endpoint = url.split("?")[0].rstrip("/").rsplit("/", 1)[-1]
+        path = url.split("?")[0].rstrip("/")
+        endpoint = path.split("/SERVICES/", 1)[1] if "/SERVICES/" in path else path.rsplit("/", 1)[-1]
         try:
             text = resp.text()
         except Exception:  # binary download / body unavailable

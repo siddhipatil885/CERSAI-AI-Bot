@@ -84,7 +84,9 @@ class Job:
 
     # ------------------------------------------------------------ human-in-the-loop
 
-    def wait_captcha(self, page: Page, image: Path, attempt: int) -> str:
+    def wait_captcha(self, page: Page, image: Path, attempt: int,
+                     answered_in_browser: Callable[[], bool] = lambda: False) -> str | None:
+        """Wait for the dashboard answer. Returns None if the user solved it in the bot window instead."""
         self.update(
             status=JobStatus.AWAITING_CAPTCHA.value,
             awaiting_reason="captcha",
@@ -99,6 +101,10 @@ class Job:
             req = self.snapshot()
             if req.cancel_requested:
                 raise Cancelled()
+            if answered_in_browser():
+                self.update(status=JobStatus.PROCESSING.value, awaiting_reason=None,
+                            status_message="CAPTCHA entered in the bot window")
+                return None
             if req.captcha_answer:
                 self.update(status=JobStatus.PROCESSING.value, awaiting_reason=None,
                             status_message="Submitting CAPTCHA", captcha_answer=None)
