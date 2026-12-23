@@ -10,6 +10,7 @@ from app import crypto, portal_fields
 from app.db import get_db
 from app.models import ACTIVE_STATUSES, JobLog, JobStatus, SearchRequest
 from app.schemas import CaptchaAnswer, Page, SearchCreate, SearchDetail, SearchSummary
+from app.services import ingest
 from app.storage import resolve
 
 router = APIRouter(prefix="/searches", tags=["searches"])
@@ -143,6 +144,17 @@ def retry(search_id: uuid.UUID, db: Session = Depends(get_db)):
     req.attempts = 0
     _log(db, req, "Manual retry queued")
     db.commit()
+    return _detail(req)
+
+
+@router.post("/{search_id}/reprocess", response_model=SearchDetail)
+def reprocess(search_id: uuid.UUID, db: Session = Depends(get_db)):
+    """Re-run normalisation over the stored raw portal payloads (no new portal request or fee)."""
+    req = _get(db, search_id)
+    n = ingest.reprocess(db, req)
+    _log(db, req, f"Re-processed {n} stored portal payloads")
+    db.commit()
+    db.refresh(req)
     return _detail(req)
 
 
