@@ -59,6 +59,19 @@ imo, mmsi, make, model, serialNum, addressLine1-3, diaryNumber, patentNumber, li
 ### UI labels the bot looks for
 "Submit", "Select", "Next", "Proceed", "Proceed to Pay", "Download Report", "Go Back".
 
+## Confirmed in live runs (2026-12-23)
+
+- **Request URLs:** the page code calls e.g. `url: 'cersaisearch_performSearchAction'`, which
+  `tcsServeComm.rest()` turns into `POST /CERSAI/SERVICES/cersaisearch/performSearchAction`.
+  The bot records every `/SERVICES/cersaisearch/*` response.
+- **performSearchAction** returned `searchRefNo` (13 digits), `transactionId` (12 digits), `feeAmount: 10`
+  and `pgStatus: 'I'` (payment required).
+- **Payment** now goes through **BillDesk** (`cersaisearch/initiateBillDeskOrderAction`), not Paynimo.
+  After payment the page itself calls `displaySearchResultAction`.
+- **No match:** `m_listSearchResult` is empty and `m_longTotalCount` is 0. The portal still offers the official
+  "Asset Based Search Report" PDF (2 pages: search criteria, "No Match Found", fee Rs 10.00 + GST Rs 1.80).
+- The CAPTCHA can be typed in the bot's window or in the dashboard; both work.
+
 ## Form fields
 
 ### Asset Based Search

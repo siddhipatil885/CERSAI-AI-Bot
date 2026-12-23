@@ -16,7 +16,7 @@ hand-off. Extracted security-interest data and search reports are stored in Post
 | Day | Scope | State |
 |---|---|---|
 | 1 | Portal inspection, DB schema, FastAPI, Next.js dashboard, Playwright setup | ✅ done |
-| 2 | Search submission, CAPTCHA/payment hand-off, extraction, pagination, report download | in progress |
+| 2 | Search submission, CAPTCHA/payment hand-off, extraction, pagination, report download | live search verified (no-match case, report saved); match case pending |
 | 3 | Integration, error handling, deployment, demo | planned |
 
 ## What the portal allows
