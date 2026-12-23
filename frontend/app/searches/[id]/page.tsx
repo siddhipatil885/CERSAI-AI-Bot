@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
 import { DocStatus, StatusBadge } from "@/components/StatusBadge";
+import { labelFor } from "@/lib/fields";
 import { ACTIVE, api, assetLabel, errorText, fmtDate, fmtDay, placeLabel, type SearchDetail } from "@/lib/api";
 
 export default function SearchPage({ params }: { params: Promise<{ id: string }> }) {
@@ -72,7 +73,7 @@ export default function SearchPage({ params }: { params: Promise<{ id: string }>
         <section className="card">
           <h2>Search</h2>
           <dl className="kv">
-            {Object.entries(job.params).map(([k, v]) => <KV key={k} k={k} v={v} />)}
+            {Object.entries(job.params).map(([k, v]) => <KV key={k} k={labelFor(k)} v={v} />)}
             <KV k="Search reference no." v={job.search_reference_number} />
             <KV k="Transaction ID" v={job.transaction_id} />
             <KV k="Fee" v={job.fee_amount && `₹${job.fee_amount}`} />

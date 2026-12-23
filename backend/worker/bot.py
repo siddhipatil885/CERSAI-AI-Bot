@@ -23,7 +23,7 @@ from app.models import Document, DocumentStatus, JobStatus
 from app.portal_fields import PAGES
 from worker.browser import PortalBrowser, PortalError, launch
 from worker.capture import Capture
-from worker.job import Job
+from worker.job import Cancelled, Job
 
 CAPTCHA_FAILED_TEXT = re.compile(r"captcha validation failed|invalid captcha", re.I)
 
@@ -57,6 +57,8 @@ class CersaiBot(PortalBrowser):
                 if req.category == "search_report":
                     return self.run_search_report(params)
                 return self.run_search(params)
+            except Cancelled:
+                raise
             except Exception:
                 self.job.log("Error state captured", level="ERROR", step="error", page=self.page)
                 raise

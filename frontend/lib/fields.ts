@@ -134,6 +134,26 @@ export function fieldsFor(category: Category, values: Record<string, string>): F
   return REPORT_FIELDS;
 }
 
+// Readable label for a portal field id, for showing stored search parameters.
+const LABELS: Record<string, string> = (() => {
+  const out: Record<string, string> = {};
+  const combos: Array<[Category, Record<string, string>]> = [
+    ["asset", { assetCategory: "Immovable" }],
+    ...["Vehicle", "Equipment and Machinery", "Others"].flatMap((t) =>
+      ["Car, Jeep, Van", "Ship"].map((v): [Category, Record<string, string>] =>
+        ["asset", { assetCategory: "Movable", assetType: t, vehicleType: v }])),
+    ...["Copyright", "Patents", "Licences", "IPR", "Trade-Marks", "Others"].map((s): [Category, Record<string, string>] =>
+      ["asset", { assetCategory: "Intangible", assetTypeList: s }]),
+    ["debtor", { debtorType: "Individual" }],
+    ["debtor", { debtorType: "Indian Company" }],
+    ["search_report", {}],
+  ];
+  for (const [c, v] of combos) for (const f of fieldsFor(c, v)) out[f.id] ??= f.label;
+  return out;
+})();
+
+export const labelFor = (id: string) => LABELS[id] ?? id;
+
 export const CATEGORY_INFO: Record<Category, { title: string; blurb: string }> = {
   asset: {
     title: "Asset-based search",
