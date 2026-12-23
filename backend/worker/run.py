@@ -6,6 +6,7 @@ Run it on a machine with a display (HEADLESS=false) so the user can do the payme
 in the bot's browser window. Several workers can share one database: claiming uses
 SELECT ... FOR UPDATE SKIP LOCKED."""
 
+import sys
 import time
 import traceback
 from datetime import datetime, timezone
@@ -79,6 +80,10 @@ def run_job(job_id) -> None:
 
 
 def main() -> None:
+    # Windows consoles default to cp1252, which can't print '₹'.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     settings = get_settings()
     init_db()
     recover_orphans()

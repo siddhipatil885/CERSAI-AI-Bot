@@ -64,7 +64,10 @@ class Job:
                 pass
         with session_scope() as db:
             db.add(JobLog(search_request_id=self.id, level=level, step=step, message=message, screenshot_path=shot))
-        print(f"[{self.id}] {level} {message}", flush=True)
+        try:
+            print(f"[{self.id}] {level} {message}", flush=True)
+        except Exception:  # console output must never break a running search
+            pass
 
     def check_cancel(self) -> None:
         if self.snapshot().cancel_requested:
