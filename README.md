@@ -11,7 +11,7 @@ PostgreSQL.
 | Dashboard | https://cersai-ai-bot.vercel.app |
 | Backend API | https://cersai-bot-api.onrender.com |
 | Swagger | https://cersai-bot-api.onrender.com/docs |
-| Demo video | `<video URL>` |
+| Demo video | https://drive.google.com/file/d/1ou7zdUIfiCySodTLIrhJJP99h7X5rnx8/view |
 
 | Layer | Tech | Folder |
 |---|---|---|
