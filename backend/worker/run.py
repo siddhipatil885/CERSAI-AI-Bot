@@ -51,7 +51,7 @@ def heartbeat() -> None:
             db.add(a)
         a.name = AGENT_NAME
         a.hostname = f"{socket.gethostname()} ({platform.system()})"
-        a.browser = get_settings().browser_channel or "chromium"
+        a.browser = get_settings().browser_channel or "Edge / Chrome (auto)"
         a.busy_with = _busy["job"]
         a.last_seen_at = datetime.now(timezone.utc)
 

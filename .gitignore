@@ -26,3 +26,6 @@ storage/
 Thumbs.db
 .vscode/
 .idea/
+agent/.venv/
+agent/agent.env
+agent/storage/

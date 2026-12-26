@@ -177,10 +177,31 @@ def main() -> None:
         docs = db.query(Document).filter_by(search_request_id=job_id).all()
         print(f"\nRESULT rows={results} with_details={with_si} security_interests={sis} "
               f"documents={[(d.status, d.filename, d.security_interest_id) for d in docs]}")
-        job.finish(JobStatus.COMPLETED, "Simulation finished")
         ok = results == TOTAL and with_si == min(TOTAL, s.max_detail_records) and docs and docs[0].status in (
             "DOWNLOADED", "DUPLICATE")
         print("SIMULATION PASSED" if ok else "SIMULATION FAILED")
+    cleanup(job_id)
+
+
+def cleanup(job_id) -> None:
+    """Remove the synthetic rows so they never show up as real records."""
+    from app.models import Asset, StoredFile
+
+    with session_scope() as db:
+        req = db.get(SearchRequest, job_id)
+        for d in db.query(Document).filter_by(search_request_id=job_id):
+            if d.storage_path:
+                db.query(StoredFile).filter_by(path=d.storage_path).delete()
+            db.delete(d)
+        db.query(StoredFile).filter(StoredFile.path.like(f"jobs/{job_id}/%")).delete(synchronize_session=False)
+        if req is not None:
+            db.delete(req)
+        db.flush()
+        for si in db.query(SecurityInterest).filter(SecurityInterest.si_id.like("4000000000%")):
+            db.delete(si)
+        db.flush()
+        db.query(Asset).filter(Asset.portal_asset_id.like("910%"), Asset.state == "Sim State").delete(
+            synchronize_session=False)
 
 
 if __name__ == "__main__":
