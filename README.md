@@ -8,9 +8,9 @@ PostgreSQL.
 
 | | URL |
 |---|---|
-| Dashboard | `<deployed frontend URL>` |
-| Backend API | `<deployed backend URL>` |
-| Swagger | `<deployed backend URL>/docs` |
+| Dashboard | https://cersai-ai-bot.vercel.app |
+| Backend API | https://cersai-bot-api.onrender.com |
+| Swagger | https://cersai-bot-api.onrender.com/docs |
 | Demo video | `<video URL>` |
 
 | Layer | Tech | Folder |
@@ -74,11 +74,11 @@ Needs Python 3.11+, Git and Microsoft Edge or Google Chrome. The agent token com
 ```powershell
 git clone https://github.com/siddhipatil885/CERSAI-AI-Bot.git
 cd CERSAI-AI-Bot
-powershell -ExecutionPolicy Bypass -File agent\setup.ps1 -Server <backend URL> -Token <agent token>
+powershell -ExecutionPolicy Bypass -File agent\setup.ps1 -Server https://cersai-bot-api.onrender.com -Token <agent token>
 powershell -ExecutionPolicy Bypass -File agent\start.ps1
 ```
 
-macOS / Linux: `./agent/setup.sh <backend URL> <agent token>` then `./agent/start.sh`.
+macOS / Linux: `./agent/setup.sh https://cersai-bot-api.onrender.com <agent token>` then `./agent/start.sh`.
 
 Keep the agent window open; it shows as **online** on the dashboard's *Bot agent* page. Then start a
 search in the dashboard.
@@ -180,6 +180,8 @@ Records are de-duplicated on the portal's asset ID and security-interest ID.
 - Live, paid end-to-end asset search (23 Dec 2026, Search Ref 4070893184481): form filled, CAPTCHA,
   payment, result captured (No Match Found), official CERSAI report PDF downloaded and stored.
 - Live form filling for every category (dry runs, no submission).
-- The hosted setup: agent installed from a clean clone with `agent/setup.ps1`, search queued from the
+- The deployed setup (26 Dec 2026): agent installed from a clean clone against the live API, search queued
+  from the live dashboard, real portal form filled, portal CAPTCHA shown on the live dashboard.
+- Earlier, locally: agent installed from a clean clone with `agent/setup.ps1`, search queued from the
   dashboard, live portal filled, CAPTCHA and live view served to the dashboard through the database.
 - The result-screen flow (pagination, details, report choice, download) against the replica above.
