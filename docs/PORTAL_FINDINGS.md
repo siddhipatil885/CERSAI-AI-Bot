@@ -56,8 +56,28 @@ imo, mmsi, make, model, serialNum, addressLine1-3, diaryNumber, patentNumber, li
 - `siHolder.{officeName, siHolderAddress.{addressLine1-3, stateName, district, cityTownVillage, pincode}}` (the secured creditor)
 - Transaction history: `transactionId, transactionType, transactionSubType, processName, createdBy, creationTimestamp, modifiedBy, modificationTimestamp`
 
-### UI labels the bot looks for
-"Submit", "Select", "Next", "Proceed", "Proceed to Pay", "Download Report", "Go Back".
+### Result screens (from the portal's Vue templates; same on asset and debtor pages)
+
+- `#matchingAssetComp`: "Matching Records found. Your Transaction Id is …", one row per asset with
+  `input[type=radio][name=assetId][value=<assetId>]`, **Show Details** (disabled until a row is picked),
+  **< Previous** / **Next >** (50 rows per page; `paginationSearchResultAction` with `pageNumber`).
+- **Show Details** posts `cersaisearch_SearchResultAction` with `SearchInput.assetId` and opens
+  `#selectedAssetDisplay`, rendered by `debtor-asset-si-id-based-search-component.js` from
+  `{asset, securityInterestSearchDetails: [{securityInterestDetailsCurrent, securityInterestDetailsOriginal,
+  crs1SecurityInterestDetailsOriginal, modfnRectfnTransaction}]}`:
+  - `securityInterest.{securityInterestId, securityInterestCreationDate, registrationTimestamp, financingTypeId,
+    typeOfCharge, totalSecuredAmount, entityName, isSatisfied, satisfactionDate, satisfactionReason,
+    lenders[].{entityName, chargeType, share}}`
+  - `borrowers[].{type, name | individualName, isAssetOwner}`, `assetOwners[]`, `siHolder.officeName`,
+    `attachmentOrder.{issuingAuthority, attachmentOrderDate}`, `transaction`
+  - `modfnRectfnTransaction[]` = transaction history (`transactionId, transactionType, transactionSubType,
+    processName, createdBy, creationTimestamp, modifiedBy, modificationTimestamp`)
+  - `crs1…` = registrations migrated from CERSAI 1.0 (`crs1SecurityInterest`, `crs1Borrower`, …)
+- **Go Back** returns to the list (details can be opened repeatedly). **Download Report** posts
+  `SearchTransactionReportAction` (re-using the search CAPTCHA), then submits form `#srchrpt` to
+  `DownloadSearchReportAction` and redirects to `home.prg`. The page itself warns: *"the report can be
+  downloaded only once for the selected Asset ID … no further download will be permitted for the current
+  Search transaction"*, so the bot downloads last.
 
 ## Confirmed in live runs (2026-12-23)
 
