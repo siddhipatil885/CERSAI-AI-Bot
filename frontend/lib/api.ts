@@ -69,6 +69,8 @@ export type SearchSummary = {
   total_reported: number | null;
   result_count: number;
   attempts: number;
+  agent_id: string | null;
+  report_asset_id: string | null;
   error: string | null;
   created_at: string;
   started_at: string | null;
@@ -86,6 +88,9 @@ export type SearchDetail = SearchSummary & {
 
 export type Record_ = SISummary & {
   registration_timestamp: string | null;
+  total_secured_amount: string | null;
+  satisfaction_date: string | null;
+  satisfaction_reason: string | null;
   creditor_office_name: string | null;
   creditor_address: Record<string, string> | null;
   attachment_order: Record<string, string> | null;
@@ -104,6 +109,17 @@ export type Record_ = SISummary & {
 };
 
 export type Page<T> = { total: number; items: T[] };
+
+export type Agent = {
+  id: string;
+  name: string;
+  hostname: string | null;
+  browser: string | null;
+  busy_with: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  online: boolean;
+};
 
 export class ApiError extends Error {
   constructor(public status: number, public detail: unknown) {
@@ -126,8 +142,11 @@ export const api = {
   stats: () => call<{ searches: Record<string, number>; assets: number; security_interests: number; documents: number }>("/stats"),
   searches: (qs = "") => call<Page<SearchSummary>>(`/searches${qs}`),
   search: (id: string) => call<SearchDetail>(`/searches/${id}`),
-  create: (category: string, params: Record<string, string>) =>
-    call<SearchDetail>("/searches", { method: "POST", body: JSON.stringify({ category, params }) }),
+  create: (category: string, params: Record<string, string>, agent_id: string | null) =>
+    call<SearchDetail>("/searches", { method: "POST", body: JSON.stringify({ category, params, agent_id }) }),
+  reportAsset: (id: string, asset_id: string) =>
+    call<SearchDetail>(`/searches/${id}/report-asset`, { method: "POST", body: JSON.stringify({ asset_id }) }),
+  agents: () => call<Agent[]>("/agents"),
   captcha: (id: string, answer: string) =>
     call<SearchDetail>(`/searches/${id}/captcha`, { method: "POST", body: JSON.stringify({ answer }) }),
   action: (id: string, action: "continue" | "cancel" | "retry" | "reprocess") =>

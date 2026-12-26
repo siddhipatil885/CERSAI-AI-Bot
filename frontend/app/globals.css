@@ -114,3 +114,4 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
   dl.kv { grid-template-columns: 1fr; gap: 2px; }
   dl.kv dd { margin-bottom: 8px; }
 }
+pre { background: var(--chip-bg); padding: 12px 14px; border-radius: 6px; overflow-x: auto; font-size: 13px; line-height: 1.5; }

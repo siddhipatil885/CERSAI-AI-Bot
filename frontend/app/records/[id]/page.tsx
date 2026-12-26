@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { use, useEffect, useState } from "react";
+import { Fragment, use, useEffect, useState } from "react";
 import { DocStatus, StatusBadge } from "@/components/StatusBadge";
 import { api, assetLabel, errorText, fmtDate, fmtDay, type Record_ } from "@/lib/api";
 
-const ROLE: Record<string, string> = { BORROWER: "Borrower / debtor", ASSESSEE: "Assessee", SECURED_CREDITOR: "Secured creditor" };
+const ROLE: Record<string, string> = {
+  BORROWER: "Borrower / debtor", ASSESSEE: "Assessee", SECURED_CREDITOR: "Secured creditor", ASSET_OWNER: "Asset owner",
+};
 
 export default function RecordPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -31,7 +33,9 @@ export default function RecordPage({ params }: { params: Promise<{ id: string }>
             <dt>Registered on portal</dt><dd>{fmtDate(r.registration_timestamp)}</dd>
             <dt>Type of finance</dt><dd>{r.financing_type ?? "—"}</dd>
             <dt>Type of charge</dt><dd>{r.type_of_charge ?? "—"}</dd>
+            {r.total_secured_amount && <><dt>Total secured amount</dt><dd>₹{Number(r.total_secured_amount).toLocaleString("en-IN")}</dd></>}
             <dt>Status</dt><dd>{r.status ?? "—"}</dd>
+            {r.status === "SATISFIED" && <><dt>Satisfied on</dt><dd>{fmtDay(r.satisfaction_date)}{r.satisfaction_reason ? ` · ${r.satisfaction_reason}` : ""}</dd></>}
             {r.attachment_order && <><dt>Attachment order</dt><dd>{Object.values(r.attachment_order).filter(Boolean).join(" · ")}</dd></>}
           </dl>
           <h3>Secured creditor</h3>
@@ -54,7 +58,7 @@ export default function RecordPage({ params }: { params: Promise<{ id: string }>
               {a.address && <><dt>Address</dt><dd>{a.address}</dd></>}
               <dt>City / District</dt><dd>{[a.city, a.district].filter(Boolean).join(", ") || "—"}</dd>
               <dt>State / PIN</dt><dd>{[a.state, a.pincode].filter(Boolean).join(" ") || "—"}</dd>
-              {Object.entries(a.identifiers).map(([k, v]) => <><dt key={k}>{k.replaceAll("_", " ")}</dt><dd>{v}</dd></>)}
+              {Object.entries(a.identifiers).map(([k, v]) => <Fragment key={k}><dt>{k.replaceAll("_", " ")}</dt><dd>{v}</dd></Fragment>)}
             </dl>
           ) : <p className="muted">No asset details captured.</p>}
           <h3>Parties</h3>

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
 import { DocStatus, StatusBadge } from "@/components/StatusBadge";
 import { labelFor } from "@/lib/fields";
-import { ACTIVE, api, assetLabel, errorText, fmtDate, fmtDay, placeLabel, type SearchDetail } from "@/lib/api";
+import { ACTIVE, type Agent, api, assetLabel, errorText, fmtDate, fmtDay, placeLabel, type SearchDetail } from "@/lib/api";
 
 export default function SearchPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -57,7 +57,11 @@ export default function SearchPage({ params }: { params: Promise<{ id: string }>
       </div>
 
       {job.status === "AWAITING_CAPTCHA" && <CaptchaPanel job={job} onDone={setJob} />}
-      {job.status === "AWAITING_USER" && (
+      {job.status === "AWAITING_USER" && job.awaiting_reason === "report_choice" && (
+        <ReportChoice job={job} onDone={setJob} />
+      )}
+      {job.status === "PENDING" && <PendingHint agentId={job.agent_id} />}
+      {job.status === "AWAITING_USER" && job.awaiting_reason !== "report_choice" && (
         <section className="card">
           <h2>Your turn: complete this step in the bot&apos;s browser window</h2>
           <p>{job.status_message}</p>
@@ -185,5 +189,50 @@ function CaptchaPanel({ job, onDone }: { job: SearchDetail; onDone: (j: SearchDe
       </div>
       {err && <p className="error">{err}</p>}
     </form>
+  );
+}
+
+function ReportChoice({ job, onDone }: { job: SearchDetail; onDone: (j: SearchDetail) => void }) {
+  const [err, setErr] = useState<string | null>(null);
+  async function pick(assetId: string) {
+    try { onDone(await api.reportAsset(job.id, assetId)); } catch (e) { setErr(errorText(e)); }
+  }
+  return (
+    <section className="card">
+      <h2>Choose the asset for the search report</h2>
+      <p>{job.status_message}</p>
+      <p className="muted small">CERSAI allows one report download per search, for one asset. All records below are
+        already saved; this only decides which official PDF report the bot downloads.</p>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Asset</th><th>Location</th><th>Secured creditor</th><th></th></tr></thead>
+          <tbody>
+            {job.results.filter((r) => r.asset.portal_asset_id).map((r) => (
+              <tr key={r.id}>
+                <td>{assetLabel(r.asset)}<div className="muted small">ID {r.asset.portal_asset_id}</div></td>
+                <td className="small">{placeLabel(r.asset)}</td>
+                <td>{r.security_interest?.secured_creditor_name ?? "—"}</td>
+                <td><button className="btn" onClick={() => pick(r.asset.portal_asset_id!)}>Download this report</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {err && <p className="error">{err}</p>}
+    </section>
+  );
+}
+
+function PendingHint({ agentId }: { agentId: string | null }) {
+  const [agents, setAgents] = useState<Agent[] | null>(null);
+  useEffect(() => { api.agents().then(setAgents).catch(() => setAgents([])); }, []);
+  if (agents === null) return null;
+  const online = agents.filter((a) => a.online && (!agentId || a.id === agentId));
+  if (online.length) return null;
+  return (
+    <p className="callout" style={{ marginBottom: 16 }}>
+      Waiting for a bot agent. {agentId ? "The selected agent is offline." : "No bot agent is online."}{" "}
+      <Link href="/agent">Start the bot agent on your PC</Link>; it will pick this search up automatically.
+    </p>
   );
 }

@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import { api, errorText } from "@/lib/api";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { type Agent, api, errorText } from "@/lib/api";
 import { CATEGORY_INFO, type Category, fieldsFor } from "@/lib/fields";
 
 export function SearchForm() {
@@ -12,6 +13,20 @@ export function SearchForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fields = useMemo(() => fieldsFor(category, values), [category, values]);
+  const [agents, setAgents] = useState<Agent[] | null>(null);
+  const [agentId, setAgentId] = useState<string>("");
+
+  useEffect(() => {
+    const load = () => api.agents().then((a) => {
+      setAgents(a);
+      const online = a.filter((x) => x.online);
+      setAgentId((cur) => (cur && online.some((x) => x.id === cur) ? cur : online.length === 1 ? online[0].id : cur));
+    }).catch(() => setAgents([]));
+    load();
+    const t = setInterval(load, 10000);
+    return () => clearInterval(t);
+  }, []);
+  const online = (agents ?? []).filter((a) => a.online);
 
   const set = (id: string, v: string) => setValues((prev) => ({ ...prev, [id]: v }));
 
@@ -24,7 +39,7 @@ export function SearchForm() {
       fields.map((f) => [f.id, values[f.id]?.trim() ?? ""]).filter(([, v]) => v),
     );
     try {
-      const job = await api.create(category, params);
+      const job = await api.create(category, params, agentId || null);
       router.push(`/searches/${job.id}`);
     } catch (err) {
       setError(errorText(err));
@@ -61,6 +76,22 @@ export function SearchForm() {
           </label>
         ))}
       </div>
+      <div className="form" style={{ marginTop: 12 }}>
+        <label>
+          <span>Run on bot agent</span>
+          <select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
+            <option value="">Any available agent</option>
+            {online.map((a) => <option key={a.id} value={a.id}>{a.name}{a.busy_with ? " (busy)" : ""}</option>)}
+          </select>
+        </label>
+      </div>
+      {agents !== null && online.length === 0 && (
+        <p className="callout small" style={{ marginTop: 12 }}>
+          No bot agent is online. The bot runs a real browser on <b>your</b> PC (CERSAI blocks headless servers, and
+          you complete the CAPTCHA and payment there). <Link href="/agent">Start the bot agent</Link> first; searches
+          queued now will wait for it.
+        </p>
+      )}
       {error && <p className="error">{error}</p>}
       <div className="row" style={{ marginTop: 16 }}>
         <button className="btn" disabled={busy}>{busy ? "Queuing…" : "Start search"}</button>
