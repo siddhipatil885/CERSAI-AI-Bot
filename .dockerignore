@@ -1,0 +1,11 @@
+.git
+frontend
+agent
+docs
+**/.env
+**/.venv
+**/node_modules
+**/storage
+**/__pycache__
+backend/tests
+backend/worker
