@@ -26,7 +26,18 @@ class SessionLost(Exception):
 
 
 def launch(pw: Playwright, s: Settings) -> Browser:
-    return pw.chromium.launch(headless=s.headless, slow_mo=s.slow_mo_ms, channel=s.browser_channel or None)
+    """Open a visible browser: BROWSER_CHANNEL if set, else installed Edge or Chrome, else Playwright's
+    own Chromium (needs `playwright install chromium`)."""
+    channels = [s.browser_channel] if s.browser_channel else []
+    channels += [c for c in ("msedge", "chrome", None) if c not in channels]
+    errors = []
+    for ch in channels:
+        try:
+            return pw.chromium.launch(headless=s.headless, slow_mo=s.slow_mo_ms, channel=ch)
+        except Exception as e:  # channel not installed or blocked by the OS
+            errors.append(f"{ch or 'chromium'}: {str(e).splitlines()[0]}")
+    raise RuntimeError("Could not start a browser. Install Microsoft Edge or Google Chrome, or run "
+                       "'python -m playwright install chromium'. Details: " + " | ".join(errors))
 
 
 class PortalBrowser:

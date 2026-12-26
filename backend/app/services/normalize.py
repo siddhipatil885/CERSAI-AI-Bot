@@ -246,61 +246,104 @@ def natural_key(asset_portal_id: str | None, creation: Any, creditor: str | None
     return hashlib.sha1(basis.encode()).hexdigest()
 
 
-def normalize_si(model: dict, fallback_txns: list[dict] | None = None) -> dict:
+def _party_name(p: dict) -> str | None:
+    return s(p.get("name")) or s(p.get("individualName")) or s(p.get("entityName"))
+
+
+def _txn(t: dict, kind: str | None = None) -> dict:
+    return {
+        "portal_transaction_id": s(t.get("transactionId")) or "",
+        "event_kind": kind or classify_transaction(
+            s(t.get("transactionType")), s(t.get("transactionSubType")), s(t.get("processName"))
+        ),
+        "transaction_type": s(t.get("transactionType")),
+        "transaction_sub_type": s(t.get("transactionSubType")),
+        "process_name": s(t.get("processName")),
+        "created_by": s(t.get("createdBy")),
+        "created_at_portal": to_datetime(t.get("creationTimestamp")),
+        "modified_by": s(t.get("modifiedBy")),
+        "modified_at_portal": to_datetime(t.get("modificationTimestamp")),
+        "raw": t,
+    }
+
+
+def _truthy(v: Any) -> bool:
+    return str(v).strip().lower() in ("true", "1", "y", "yes")
+
+
+def normalize_si(model: dict, fallback_txns: list[dict] | None = None, original: dict | None = None) -> dict:
+    """One registration. `model` holds securityInterest/attachmentOrder, borrowers, assetOwners,
+    siHolder, asset, transaction (the portal's securityInterestDetailsCurrent block)."""
     si = model.get("securityInterest") if isinstance(model.get("securityInterest"), dict) else {}
     ao = model.get("attachmentOrder") if isinstance(model.get("attachmentOrder"), dict) else None
     holder = model.get("siHolder") if isinstance(model.get("siHolder"), dict) else {}
     asset = model.get("asset") if isinstance(model.get("asset"), dict) else None
+    lenders = [x for x in (si.get("lenders") or []) if isinstance(x, dict)]
 
     si_id = s(
-        first_key(si, "securityInterestId", "siId", "siID", "securityInterestRegnId")
+        si.get("securityInterestId")
+        or first_key(si, "securityInterestId", "siId", "siID", "securityInterestRegnId")
         or first_key(model, "securityInterestId", "siId", "siID")
     )
-    creation = si.get("securityInterestCreationDate")
-    creditor = s(si.get("entityName"))
-    charge = s(si.get("typeOfCharge"))
+    creation = si.get("securityInterestCreationDate") or (ao or {}).get("attachmentOrderDate")
+    creditor = s(si.get("entityName")) or s(si.get("registeringEntityName")) or (
+        _party_name(lenders[0]) if lenders else None)
+    charge = s(si.get("typeOfCharge")) or (s(lenders[0].get("chargeType")) if lenders else None)
     asset_portal_id = s((asset or {}).get("assetId"))
 
-    borrowers = []
-    for b in model.get("borrowers") or []:
-        if isinstance(b, dict) and s(b.get("name")):
-            borrowers.append(
-                {
-                    "role": "ASSESSEE" if ao is not None else "BORROWER",
-                    "party_type": s(b.get("type")),
-                    "name": s(b.get("name")),
-                    "is_asset_owner": bool(b.get("isAssetOwner")) if "isAssetOwner" in b else None,
-                    "raw": b,
-                }
-            )
-    if creditor:
-        borrowers.append(
-            {"role": "SECURED_CREDITOR", "party_type": "Financial Institution", "name": creditor,
-             "is_asset_owner": None, "raw": {"entityName": creditor}}
-        )
+    parties: list[dict] = []
+    seen: set[tuple[str, str]] = set()
 
-    txns = []
+    def add(role: str, p: dict, party_type: str | None = None, owner: bool | None = None) -> None:
+        name = _party_name(p)
+        if name and (role, name) not in seen:
+            seen.add((role, name))
+            parties.append({"role": role, "party_type": party_type or s(p.get("type")), "name": name,
+                            "is_asset_owner": owner, "raw": p})
+
+    for b in model.get("borrowers") or []:
+        if isinstance(b, dict):
+            add("ASSESSEE" if ao is not None and not si else "BORROWER", b,
+                owner=_truthy(b["isAssetOwner"]) if "isAssetOwner" in b else None)
+    for o in model.get("assetOwners") or []:
+        if isinstance(o, dict):
+            add("ASSET_OWNER", o, owner=True)
+    for lendr in lenders:
+        add("SECURED_CREDITOR", lendr, party_type="Financial Institution")
+    if creditor:
+        add("SECURED_CREDITOR", {"entityName": creditor}, party_type="Financial Institution")
+
+    txns: list[dict] = []
+    ids: set[str] = set()
+
+    def add_txn(t: dict, kind: str | None = None) -> None:
+        if isinstance(t, dict) and s(t.get("transactionId")) and s(t.get("transactionId")) not in ids:
+            ids.add(s(t.get("transactionId")))
+            txns.append(_txn(t, kind))
+
+    if original and isinstance(original.get("transaction"), dict):
+        add_txn(original["transaction"], "CREATION")
     for t in _find_transactions(model) or fallback_txns or []:
-        txns.append(
-            {
-                "portal_transaction_id": s(t.get("transactionId")) or "",
-                "event_kind": classify_transaction(
-                    s(t.get("transactionType")), s(t.get("transactionSubType")), s(t.get("processName"))
-                ),
-                "transaction_type": s(t.get("transactionType")),
-                "transaction_sub_type": s(t.get("transactionSubType")),
-                "process_name": s(t.get("processName")),
-                "created_by": s(t.get("createdBy")),
-                "created_at_portal": to_datetime(t.get("creationTimestamp")),
-                "modified_by": s(t.get("modifiedBy")),
-                "modified_at_portal": to_datetime(t.get("modificationTimestamp")),
-                "raw": t,
-            }
-        )
+        add_txn(t)
+    cur_t = model.get("transaction") if isinstance(model.get("transaction"), dict) else None
+    if cur_t:  # the transaction behind the current version: the creation itself, or the latest change
+        add_txn(cur_t, "CREATION" if not original else "MODIFICATION")
+
+    satisfied = _truthy(si.get("isSatisfied"))
+    if satisfied and not any(t["event_kind"] == "SATISFACTION" for t in txns):
+        txns.append({
+            "portal_transaction_id": f"satisfaction-{si_id or ''}",
+            "event_kind": "SATISFACTION", "transaction_type": "Satisfaction",
+            "transaction_sub_type": s(si.get("satisfactionReason")), "process_name": None, "created_by": None,
+            "created_at_portal": to_datetime(si.get("satisfactionDate")), "modified_by": None,
+            "modified_at_portal": None, "raw": {k: si.get(k) for k in ("isSatisfied", "satisfactionDate",
+                                                                        "satisfactionReason")},
+        })
 
     kinds = {t["event_kind"] for t in txns}
-    status = "SATISFIED" if "SATISFACTION" in kinds else "MODIFIED" if "MODIFICATION" in kinds else "ACTIVE"
-    explicit_status = s(first_key(si, "siStatus", "status", "securityInterestStatus"))
+    status = ("SATISFIED" if satisfied or "SATISFACTION" in kinds
+              else "MODIFIED" if "MODIFICATION" in kinds else "ACTIVE")
+    explicit_status = s(first_key(si, "siStatus", "securityInterestStatus"))
 
     addr = holder.get("siHolderAddress") if isinstance(holder.get("siHolderAddress"), dict) else None
     return {
@@ -310,19 +353,68 @@ def normalize_si(model: dict, fallback_txns: list[dict] | None = None) -> dict:
         "status": explicit_status or status,
         "creation_date": to_date(creation),
         "registration_timestamp": to_datetime(si.get("registrationTimestamp")),
-        "financing_type": s(si.get("financingType")),
+        "financing_type": s(si.get("financingType")) or s(si.get("financingTypeId")),
         "type_of_charge": charge,
+        "total_secured_amount": s(si.get("totalSecuredAmount")),
+        "satisfaction_date": to_date(si.get("satisfactionDate")),
+        "satisfaction_reason": s(si.get("satisfactionReason")),
         "secured_creditor_name": creditor,
         "creditor_office_name": s(holder.get("officeName")),
         "creditor_address": addr,
         "attachment_order": ao,
         "asset": normalize_asset(asset) if asset else None,
-        "parties": borrowers,
+        "parties": parties,
         "transactions": txns,
-        "raw": model,
+        "raw": {"current": model, "original": original} if original else model,
     }
 
 
-def extract_si_details(body: dict) -> list[dict]:
+def _crs1(block: dict) -> dict:
+    """Map a CERSAI 1.0 (legacy) registration block onto the current shape."""
+    return {
+        "securityInterest": block.get("crs1SecurityInterest") or {},
+        "borrowers": block.get("crs1Borrower") or [],
+        "assetOwners": block.get("crs1AssetOwner") or [],
+        "siHolder": block.get("crs1SiHolder") or {},
+        "attachmentOrder": block.get("crs1AttachmentOrder"),
+        "transaction": block.get("transaction"),
+    }
+
+
+def _usable(block: Any) -> bool:
+    return isinstance(block, dict) and (
+        isinstance(block.get("securityInterest"), dict) or isinstance(block.get("attachmentOrder"), dict))
+
+
+def extract_si_details(body: dict, selected_asset_id: str | None = None) -> list[dict]:
+    """SI details from cersaisearch/SearchResultAction:
+    {asset, securityInterestSearchDetails: [{securityInterestDetailsCurrent, securityInterestDetailsOriginal,
+     crs1SecurityInterestDetailsOriginal, modfnRectfnTransaction}]}"""
+    items = first_key(body, "securityInterestSearchDetails")
+    top_asset = first_key(body, "asset") if isinstance(first_key(body, "asset"), dict) else None
+    if top_asset is None and selected_asset_id:
+        top_asset = {"assetId": selected_asset_id}
+    if isinstance(items, list) and items:
+        out = []
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            cur, orig = it.get("securityInterestDetailsCurrent"), it.get("securityInterestDetailsOriginal")
+            legacy = it.get("crs1SecurityInterestDetailsOriginal")
+            model = cur if _usable(cur) else orig if _usable(orig) else (
+                _crs1(legacy) if isinstance(legacy, dict) and legacy.get("crs1SecurityInterest") else None)
+            if model is None:
+                continue
+            model = dict(model)
+            if not isinstance(model.get("asset"), dict) and top_asset:
+                model["asset"] = top_asset
+            txns = [t for t in (it.get("modfnRectfnTransaction") or []) if isinstance(t, dict)]
+            out.append(normalize_si(model, txns, original=orig if _usable(orig) and orig is not model else None))
+        return out
+    # Older/other shapes: any dict holding a securityInterest block.
     txns = _find_transactions(body)
-    return [normalize_si(m, txns) for m in _find_si_models(body)]
+    models = _find_si_models(body)
+    for m in models:
+        if not isinstance(m.get("asset"), dict) and top_asset:
+            m["asset"] = top_asset
+    return [normalize_si(m, txns) for m in models]

@@ -51,6 +51,7 @@ class Capture:
         self.job = job
         self.events: list[Event] = []
         self.page_number = 1
+        self.last_selected_asset: str | None = None
         page.on("response", self._on_response)
 
     def mark(self) -> int:
@@ -84,6 +85,15 @@ class Capture:
             ok = bool(text and text.strip() not in ("null", '""'))
             header = {"status": "success" if ok else "error", "errorMessage": None if ok else "CAPTCHA rejected"}
             raw = {"captcha_ok": ok}
+        selected_asset = None
+        if endpoint.endswith("/SearchResultAction") or endpoint.endswith("selectedAssetDetailsAction"):
+            try:
+                req_body = resp.request.post_data_json or {}
+                inp = req_body.get("SearchInput") or req_body.get("SelectedAssetInput") or req_body
+                selected_asset = str(inp.get("assetId")) if inp.get("assetId") else None
+            except Exception:
+                selected_asset = None
+            self.last_selected_asset = selected_asset
         event = Event(endpoint, resp.status, raw, header, body)
         self.events.append(event)
 
@@ -91,10 +101,14 @@ class Capture:
             self.page_number += 1
         try:
             with session_scope() as db:
+                stored = raw if isinstance(raw, dict) else {"_value": raw}
+                if selected_asset and isinstance(stored, dict):
+                    stored = {**stored, "_selected_asset_id": selected_asset}
                 db.add(PortalPayload(search_request_id=self.job.id, endpoint=endpoint, status_code=resp.status,
-                                     response_body=raw if isinstance(raw, dict) else {"_value": raw}))
+                                     response_body=stored))
                 req = db.get(SearchRequest, self.job.id)
-                summary = ingest.ingest(db, req, endpoint, raw, self.page_number) if event.ok else {}
+                summary = (ingest.ingest(db, req, endpoint, raw, self.page_number, selected_asset_id=selected_asset)
+                           if event.ok else {})
             if "CaptchaHashValidation" not in endpoint:
                 note = f" {summary}" if summary else ""
                 self.job.log(f"Captured {endpoint} ({'ok' if event.ok else event.error_message}){note}",

@@ -186,7 +186,7 @@ class CersaiBot(PortalBrowser):
         self.job.status(JobStatus.PROCESSING,
                         f"{req.total_reported or req.result_count} matching asset(s); collecting details")
         self.collect_all_pages()
-        self.download_report(kind="SEARCH_REPORT")
+        self.download_match_report()
         req = self.job.snapshot()
         return f"{req.result_count} matching asset(s) saved (Search Ref {ref})"
 
@@ -200,37 +200,193 @@ class CersaiBot(PortalBrowser):
             self.page.wait_for_timeout(500)
         return cond()
 
-    def result_rows(self) -> Locator:
-        return self.page.locator("#matchingAssetComp input[type=radio]:visible, "
-                                 "#matchingAssetComp input[type=checkbox]:visible")
+    # The result screens (same on the asset and debtor pages, from the portal's Vue templates):
+    #   #matchingAssetComp     list of matching assets, 50 per page: radio input[name=assetId][value=<assetId>],
+    #                          "Show Details", "< Previous" / "Next >"
+    #   #selectedAssetDisplay  one asset's security-interest details: "Go Back", "Download Report"
+    # Viewing details can be repeated; the report can be downloaded ONCE per search, for one asset,
+    # after which the portal returns to its home page. So: open every record first, download last.
+    LIST = "#matchingAssetComp"
+    DETAIL = "#selectedAssetDisplay"
+
+    def radios(self) -> Locator:
+        return self.page.locator(f"{self.LIST} input[type=radio][name=assetId]")
+
+    def _button(self, scope: str, pattern: str) -> Locator:
+        return self.page.locator(f"{scope} button", has_text=re.compile(pattern, re.I)).first
+
+    def page_asset_ids(self) -> list[str]:
+        self.radios().first.wait_for(state="attached", timeout=30_000)
+        return [v for v in (r.get_attribute("value") for r in self.radios().all()) if v]
 
     def collect_all_pages(self) -> None:
-        seen_pages = 0
+        cap = self.s.max_detail_records
+        opened, page_no = 0, 1
+        self.current_page = 1
         while True:
-            seen_pages += 1
-            self.open_details_on_page()
-            nxt = self.visible_button(r"^\s*next\s*$", "#matchingAssetComp")
-            if nxt is None or not nxt.is_enabled() or seen_pages > 200:
+            ids = self.page_asset_ids()
+            self.job.log(f"Results page {page_no}: {len(ids)} matching asset(s)", step="results", page=self.page)
+            for aid in ids:
+                if opened >= cap:
+                    break
+                self.job.check_cancel()
+                if self.open_details(aid):
+                    opened += 1
+                self.back_to_list()
+            if opened >= cap:
+                self.job.log(f"Opened details for the first {cap} assets (MAX_DETAIL_RECORDS); the rest are saved "
+                             "from the result list", level="WARN", step="details")
                 break
-            mark = self.capture.mark()
-            nxt.click()
-            if not self._wait_for(lambda: self.capture.has("paginationSearchResultAction", mark), 30):
-                self.job.log("Next page did not load", level="WARN", step="paginate")
+            if not self.next_page():
                 break
-            self.job.log(f"Moved to results page {seen_pages + 1}", step="paginate")
+            page_no += 1
+            self.current_page = page_no
 
-        req = self.job.snapshot()
-        missing_details = self._results_without_details()
-        if (req.total_reported and req.result_count < req.total_reported) or missing_details:
+        missing = self._results_without_details()
+        if missing and opened == 0:
+            # Layout changed or details failed: let the user open them; capture still records everything.
             self.job.wait_user(
-                self.page,
-                reason="assist",
-                message=(f"Saved {req.result_count}/{req.total_reported or '?'} results; {missing_details} without "
-                         "details. Please open the remaining records in the bot window (select a row → "
-                         "Submit/View). Everything you open is saved automatically. Click 'Done' when finished."),
-                until=lambda: self._results_without_details() == 0
-                and (not req.total_reported or self.job.snapshot().result_count >= req.total_reported),
+                self.page, reason="assist",
+                message=("The bot could not open the record details automatically. In the bot window, select an "
+                         "Asset ID, click 'Show Details', then 'Go Back' for the next one. Everything you open is "
+                         "saved. Click 'Done' in the dashboard when finished (don't click Download Report)."),
+                until=lambda: self._results_without_details() == 0,
             )
+
+    def next_page(self) -> bool:
+        nxt = self._button(self.LIST, r"next")
+        if not nxt.count() or not nxt.is_visible():
+            return False
+        mark = self.capture.mark()
+        nxt.click()
+        if not self._wait_for(lambda: self.capture.has("paginationSearchResultAction", mark), 40):
+            self.job.log("Next results page did not load", level="WARN", step="paginate")
+            return False
+        self.page.wait_for_timeout(500)
+        return True
+
+    def prev_page(self) -> bool:
+        prev = self._button(self.LIST, r"previous")
+        if not prev.count() or not prev.is_visible():
+            return False
+        mark = self.capture.mark()
+        prev.click()
+        ok = self._wait_for(lambda: self.capture.has("paginationSearchResultAction", mark), 40)
+        self.page.wait_for_timeout(500)
+        return ok
+
+    def open_details(self, asset_id: str) -> bool:
+        """Select one asset and open its security-interest details (cersaisearch/SearchResultAction)."""
+        try:
+            radio = self.page.locator(f'{self.LIST} input[type=radio][name=assetId][value="{asset_id}"]')
+            radio.check()
+            btn = self._button(self.LIST, r"show\s*details")
+            self._wait_for(lambda: btn.is_enabled(), 5)
+            mark = self.capture.mark()
+            btn.click()
+            got = self._wait_for(lambda: self.capture.has("cersaisearch/SearchResultAction", mark), 40)
+            event = (self.capture.since(mark, "cersaisearch/SearchResultAction") or [None])[-1]
+            if not got or event is None or not event.ok or not self._detail_visible(10):
+                reason = event.error_message if event is not None and not event.ok else "details did not load"
+                self.job.log(f"Asset {asset_id}: {reason}", level="WARN", step="details", page=self.page)
+                self.close_error_popup()
+                return False
+            self.job.log(f"Asset {asset_id}: security-interest details captured", step="details", page=self.page)
+            return True
+        except Exception as e:
+            self.job.log(f"Asset {asset_id}: could not open details ({str(e).splitlines()[0]})",
+                         level="WARN", step="details")
+            return False
+
+    def _detail_visible(self, seconds: float) -> bool:
+        back = self._button(self.DETAIL, r"go\s*back")
+        return self._wait_for(lambda: back.count() > 0 and back.is_visible(), seconds)
+
+    def back_to_list(self) -> None:
+        back = self._button(self.DETAIL, r"go\s*back")
+        if back.count() and back.is_visible():
+            back.click()
+        try:
+            self.radios().first.wait_for(state="visible", timeout=15_000)
+        except Exception:
+            pass
+
+    def go_to_asset(self, asset_id: str) -> bool:
+        """Page back/forward until the asset's radio button is on screen."""
+        sel = f'{self.LIST} input[type=radio][name=assetId][value="{asset_id}"]'
+        for move in (self.prev_page, self.next_page):
+            for _ in range(200):
+                if self.page.locator(sel).count():
+                    return True
+                if not move():
+                    break
+        return self.page.locator(sel).count() > 0
+
+    def choose_report_asset(self) -> str | None:
+        from app.models import Asset, SearchResult
+
+        with session_scope() as db:
+            ids = [a for (a,) in db.query(Asset.portal_asset_id).join(SearchResult, SearchResult.asset_id == Asset.id)
+                   .filter(SearchResult.search_request_id == self.job.id)
+                   .order_by(SearchResult.page_number, SearchResult.position).all() if a]
+        if not ids:
+            return None
+        if len(ids) == 1:
+            return ids[0]
+        mins = max(1, self.s.report_choice_seconds // 60)
+        chosen = self.job.wait_choice(
+            self.page,
+            f"{len(ids)} matching assets saved. Choose which asset's search report to download in the dashboard "
+            f"(the portal allows one report per search). The first asset is used if you don't choose within "
+            f"{mins} min.",
+            self.s.report_choice_seconds,
+        )
+        return chosen if chosen in ids else ids[0]
+
+    def download_match_report(self) -> None:
+        req = self.job.snapshot()
+        ref = req.search_reference_number
+        if ref and self._existing_report(ref):
+            self.job.log(f"Report for Search Ref {ref} already downloaded; skipping", step="download")
+            return
+        asset_id = self.choose_report_asset()
+        if asset_id is None:
+            self._record_restricted("SEARCH_REPORT", ref, "No asset available to download a report for")
+            return
+        self.job.status(JobStatus.PROCESSING, f"Downloading the search report for asset {asset_id}")
+        if not (self.go_to_asset(asset_id) and self.open_details(asset_id)):
+            self.job.wait_user(
+                self.page, reason="assist",
+                message=(f"Please open asset {asset_id} in the bot window (select it, 'Show Details') and click "
+                         "'Download Report'."),
+                until=lambda: len(self.downloads) > self._n_downloads_before_report, timeout=300)
+        self._click_download(self.DETAIL, "SEARCH_REPORT", ref, asset_id)
+
+    _n_downloads_before_report = 0
+
+    def _click_download(self, scope: str, kind: str, ref: str | None, asset_id: str | None = None) -> None:
+        n_before = len(self.downloads)
+        self._n_downloads_before_report = n_before
+        mark = self.capture.mark()
+        btn = self._button(scope, r"download\s*report")
+        if not (btn.count() and btn.is_visible()):
+            btn = self.visible_button(r"download\s*report")
+        if btn is not None and btn.count():
+            btn.click()
+            self._wait_for(lambda: len(self.downloads) > n_before or self._report_rejected(mark) is not None, 60)
+        rejected = self._report_rejected(mark)
+        if rejected:
+            self._record_restricted(kind, ref, rejected)
+            return
+        if len(self.downloads) == n_before:
+            self.job.wait_user(
+                self.page, reason="assist",
+                message="Click 'Download Report' in the bot's browser window.",
+                until=lambda: len(self.downloads) > n_before, timeout=300)
+        if len(self.downloads) > n_before:
+            self.save_download(self.downloads[-1], kind, ref, asset_id)
+        else:
+            self._record_restricted(kind, ref, "Report was not offered for download")
 
     def _results_without_details(self) -> int:
         from app.models import SearchResult
@@ -239,73 +395,16 @@ class CersaiBot(PortalBrowser):
             return db.query(SearchResult).filter(SearchResult.search_request_id == self.job.id,
                                                  SearchResult.security_interest_id.is_(None)).count()
 
-    def open_details_on_page(self) -> None:
-        count = self.result_rows().count()
-        self.job.log(f"{count} result row(s) on this page", step="details", page=self.page)
-        for i in range(count):
-            self.job.check_cancel()
-            try:
-                rows = self.result_rows()
-                if i >= rows.count():
-                    break
-                rows.nth(i).check()
-                btn = self.visible_button(r"^\s*(submit|view|select|proceed)\s*$", "#matchingAssetComp")
-                if btn is None:
-                    raise PortalError("no view button")
-                mark = self.capture.mark()
-                btn.click()
-                got = self._wait_for(lambda: self.capture.has("selectedAssetDetailsAction", mark)
-                                     or self.capture.has("cersaisearch/SearchResultAction", mark), 25)
-                self.job.log(f"Row {i + 1}: details {'captured' if got else 'not received'}",
-                             level="INFO" if got else "WARN", step="details", page=self.page)
-                back = self.visible_button(r"go\s*back|^\s*back\s*$")
-                if back is not None and not self.result_rows().count():
-                    back.click()
-                    self.result_rows().first.wait_for(timeout=15_000)
-            except Exception as e:  # unexpected layout → leave it to the assist step
-                self.job.log(f"Could not open row {i + 1} automatically ({e})", level="WARN", step="details")
-                break
-
     # ------------------------------------------------------------------ report download
 
     def download_report(self, kind: str) -> None:
+        """Report on the no-match screen or the search-report page."""
         req = self.job.snapshot()
         ref = req.search_reference_number
         if ref and self._existing_report(ref):
             self.job.log(f"Report for Search Ref {ref} already downloaded; skipping", step="download")
             return
-
-        n_before = len(self.downloads)
-        mark = self.capture.mark()
-        btn = self.visible_button(r"download\s*report")
-        if btn is not None:
-            btn.click()
-            self._wait_for(lambda: len(self.downloads) > n_before or self._report_rejected(mark), 30)
-            # The report action may require a fresh CAPTCHA for public users.
-            if len(self.downloads) == n_before and self.page.locator('input[id^="jcaptcha"]:visible').count():
-                cap_id = self.page.locator('input[id^="jcaptcha"]:visible').first.get_attribute("id")
-                try:
-                    self.submit_with_captcha(cap_id, success=("DownloadSearchReport", "SearchTransactionReportAction"))
-                except PortalError as e:
-                    self.job.log(f"Report CAPTCHA step failed: {e}", level="WARN", step="download")
-                self._wait_for(lambda: len(self.downloads) > n_before, 30)
-
-        rejected = self._report_rejected(mark)
-        if rejected:
-            self._record_restricted(kind, ref, rejected)
-            return
-        if len(self.downloads) == n_before:
-            self.job.wait_user(
-                self.page,
-                reason="assist",
-                message="Click 'Download Report' in the bot's browser window (complete the CAPTCHA if asked).",
-                until=lambda: len(self.downloads) > n_before,
-                timeout=300,
-            )
-        if len(self.downloads) > n_before:
-            self.save_download(self.downloads[-1], kind, ref)
-        else:
-            self._record_restricted(kind, ref, "Report was not offered for download")
+        self._click_download("body", kind, ref)
 
     def _report_rejected(self, mark: int) -> str | None:
         for e in self.capture.since(mark, "SearchTransactionReportAction"):
@@ -329,7 +428,16 @@ class CersaiBot(PortalBrowser):
                             search_reference_number=ref, note=note))
         self.job.log(f"Report not downloaded: {note}", level="WARN", step="download")
 
-    def save_download(self, dl: Download, kind: str, ref: str | None) -> None:
+    def _si_for_asset(self, db, asset_id: str | None) -> int | None:
+        if not asset_id:
+            return None
+        from app.models import Asset, SearchResult
+
+        row = (db.query(SearchResult.security_interest_id).join(Asset, SearchResult.asset_id == Asset.id)
+               .filter(SearchResult.search_request_id == self.job.id, Asset.portal_asset_id == asset_id).first())
+        return row[0] if row else None
+
+    def save_download(self, dl: Download, kind: str, ref: str | None, asset_id: str | None = None) -> None:
         name = dl.suggested_filename or f"{ref or 'report'}.pdf"
         safe = re.sub(r"[^\w.\-]+", "_", f"{ref + '_' if ref and ref not in name else ''}{name}")
         target: Path = storage.job_dir(str(self.job.id), "documents") / safe
@@ -340,12 +448,14 @@ class CersaiBot(PortalBrowser):
             if dup is not None:
                 target.unlink(missing_ok=True)
                 db.add(Document(search_request_id=self.job.id, kind=kind, status=DocumentStatus.DUPLICATE.value,
+                                security_interest_id=self._si_for_asset(db, asset_id),
                                 search_reference_number=ref, filename=dup.filename, storage_path=dup.storage_path,
                                 size_bytes=dup.size_bytes, content_type=dup.content_type,
-                                note=f"Identical to document #{dup.id}"))
+                                note=f"Identical to document #{dup.id}" + (f" (asset {asset_id})" if asset_id else "")))
                 self.job.log(f"Downloaded report is identical to document #{dup.id}", step="download")
                 return
             db.add(Document(search_request_id=self.job.id, kind=kind, status=DocumentStatus.DOWNLOADED.value,
+                            security_interest_id=self._si_for_asset(db, asset_id),
                             search_reference_number=ref, filename=safe, storage_path=storage.relative(target),
                             sha256=digest, size_bytes=target.stat().st_size,
                             content_type=mimetypes.guess_type(safe)[0] or "application/pdf"))

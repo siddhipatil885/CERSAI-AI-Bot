@@ -127,3 +127,90 @@ def test_classify_transaction():
     assert n.classify_transaction(None, "Modification") == "MODIFICATION"
     assert n.classify_transaction("Creation") == "CREATION"
     assert n.classify_transaction("Something") == "OTHER"
+
+
+# Shape of cersaisearch/SearchResultAction as rendered by the portal's
+# debtor-asset-si-id-based-search-component.js (field names from its template). Synthetic values.
+REAL_DETAIL = envelope(
+    {
+        "asset": {"assetId": 555, "assetCategoryDesc": "Immovable", "assetTypeDesc": "Residential",
+                  "genericAsset": {"srvyMncplNumber": "SY-9", "stateName": "Test State", "district": "Test District",
+                                   "ctyTwnVillage": "Test Town", "pincode": "000001"}},
+        "securityInterestSearchDetails": [
+            {
+                "securityInterestDetailsCurrent": {
+                    "securityInterest": {
+                        "securityInterestId": 400012345678, "securityInterestCreationDate": 1577836800000,
+                        "registrationTimestamp": 1578009600000, "financingTypeId": "Term Loan",
+                        "typeOfCharge": "Equitable Mortgage", "totalSecuredAmount": 2500000,
+                        "isSatisfied": False,
+                        "lenders": [{"entityName": "Test Bank A", "chargeType": "First", "share": 60},
+                                    {"entityName": "Test Bank B", "chargeType": "Pari Passu", "share": 40}],
+                    },
+                    "borrowers": [{"type": "Individual", "individualName": "Test Person", "isAssetOwner": "Y"}],
+                    "assetOwners": [{"type": "Individual", "individualName": "Test Owner"}],
+                    "siHolder": {"officeName": "Test Branch"},
+                    "transaction": {"transactionId": 900002, "createdBy": "maker", "creationTimestamp": 1600000000000},
+                },
+                "securityInterestDetailsOriginal": {
+                    "securityInterest": {"securityInterestId": 400012345678, "entityName": "Test Bank A"},
+                    "transaction": {"transactionId": 900001, "creationTimestamp": 1578009600000},
+                },
+                "modfnRectfnTransaction": [
+                    {"transactionId": 900002, "transactionType": "Security Interest",
+                     "transactionSubType": "Modification", "creationTimestamp": 1600000000000},
+                ],
+            },
+            {
+                "securityInterestDetailsCurrent": {
+                    "securityInterest": {"securityInterestId": 400099999999, "entityName": "Test NBFC",
+                                         "securityInterestCreationDate": 1500000000000, "isSatisfied": True,
+                                         "satisfactionDate": 1650000000000, "satisfactionReason": "Loan repaid"},
+                    "borrowers": [{"type": "Company", "name": "Test Pvt Ltd"}],
+                },
+                "modfnRectfnTransaction": [],
+            },
+            {
+                "crs1SecurityInterestDetailsOriginal": {
+                    "crs1SecurityInterest": {"securityInterestId": 200000000001, "registeringEntityName": "Old Bank",
+                                             "typeOfCharge": "Hypothecation"},
+                    "crs1Borrower": [{"name": "Legacy Borrower"}],
+                },
+            },
+        ],
+    }
+)
+
+
+def test_real_detail_shape():
+    _, body = n.parse_envelope(REAL_DETAIL)
+    si1, si2, si3 = n.extract_si_details(body)
+
+    assert si1["si_id"] == "400012345678"
+    assert si1["asset"]["portal_asset_id"] == "555" and si1["asset"]["survey_number"] == "SY-9"
+    assert si1["secured_creditor_name"] == "Test Bank A"  # first lender when entityName is absent
+    assert si1["total_secured_amount"] == "2500000"
+    assert si1["creation_date"].isoformat() == "2020-01-01"
+    roles = {(p["role"], p["name"]) for p in si1["parties"]}
+    assert ("BORROWER", "Test Person") in roles  # individualName
+    assert ("ASSET_OWNER", "Test Owner") in roles
+    assert {("SECURED_CREDITOR", "Test Bank A"), ("SECURED_CREDITOR", "Test Bank B")} <= roles
+    kinds = [(t["portal_transaction_id"], t["event_kind"]) for t in si1["transactions"]]
+    assert ("900001", "CREATION") in kinds and ("900002", "MODIFICATION") in kinds
+    assert si1["status"] == "MODIFIED"
+
+    assert si2["status"] == "SATISFIED"
+    assert si2["satisfaction_reason"] == "Loan repaid"
+    assert si2["asset"]["portal_asset_id"] == "555"  # top-level asset applies to every registration
+    assert any(t["event_kind"] == "SATISFACTION" for t in si2["transactions"])
+
+    assert si3["si_id"] == "200000000001"
+    assert si3["secured_creditor_name"] == "Old Bank"
+    assert ("BORROWER", "Legacy Borrower") in {(p["role"], p["name"]) for p in si3["parties"]}
+
+
+def test_selected_asset_used_when_response_has_no_asset():
+    body = {"securityInterestSearchDetails": [
+        {"securityInterestDetailsCurrent": {"securityInterest": {"securityInterestId": 1, "entityName": "B"}}}]}
+    [si] = n.extract_si_details(body, selected_asset_id="777")
+    assert si["asset"]["portal_asset_id"] == "777"

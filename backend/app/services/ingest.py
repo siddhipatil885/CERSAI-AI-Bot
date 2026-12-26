@@ -74,8 +74,12 @@ def _link_result(db: Session, req: SearchRequest, asset: Asset, page: int, posit
     return res
 
 
-def ingest(db: Session, req: SearchRequest, endpoint: str, raw: dict | str | None, page: int = 1) -> dict:
+def ingest(db: Session, req: SearchRequest, endpoint: str, raw: dict | str | None, page: int = 1,
+           selected_asset_id: str | None = None) -> dict:
     """Apply one captured payload. Returns a small summary for logging."""
+    if isinstance(raw, dict) and "_selected_asset_id" in raw:
+        selected_asset_id = selected_asset_id or raw.get("_selected_asset_id")
+        raw = {k: v for k, v in raw.items() if k != "_selected_asset_id"}
     header, body = n.parse_envelope(raw)
     if n.is_error(header):
         return {"error": header.get("errorMessage") or "portal returned an error"}
@@ -104,7 +108,7 @@ def ingest(db: Session, req: SearchRequest, endpoint: str, raw: dict | str | Non
         summary = {"assets": len(items), "total": total}
 
     elif any(e in endpoint for e in SI_DETAIL_ENDPOINTS):
-        details = n.extract_si_details(body)
+        details = n.extract_si_details(body, selected_asset_id)
         for d in details:
             si = upsert_si(db, d)
             if si.asset_id:
@@ -115,7 +119,8 @@ def ingest(db: Session, req: SearchRequest, endpoint: str, raw: dict | str | Non
                 )
                 if res is None:
                     res = _link_result(db, req, si.asset, page, req.result_count)
-                res.security_interest_id = si.id
+                if res.security_interest_id is None:
+                    res.security_interest_id = si.id
         req.result_count = db.query(SearchResult).filter(SearchResult.search_request_id == req.id).count()
         summary = {"security_interests": len(details)}
 

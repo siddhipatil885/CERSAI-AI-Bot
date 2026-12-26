@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.db import init_db
-from app.routers import records, searches
+from app.routers import agents, records, searches
 
 settings = get_settings()
 
@@ -48,3 +48,5 @@ def health():
 
 app.include_router(searches.router, dependencies=[Depends(require_api_key)])
 app.include_router(records.router, dependencies=[Depends(require_api_key)])
+app.include_router(agents.router, dependencies=[Depends(require_api_key)])
+app.include_router(agents.agent_router)  # own token check

@@ -57,8 +57,8 @@ class Job:
         shot = None
         if page is not None:
             try:
-                path = self.dir / f"step_{int(time.time() * 1000)}.png"
-                page.screenshot(path=str(path), full_page=False)
+                path = self.dir / f"step_{int(time.time() * 1000)}.jpg"
+                page.screenshot(path=str(path), full_page=False, type="jpeg", quality=55)
                 shot = storage.relative(path)
             except Exception:
                 pass
@@ -78,9 +78,9 @@ class Job:
         if not force and time.monotonic() - self._last_live < 3:
             return
         self._last_live = time.monotonic()
-        path = self.dir / "live.png"
+        path = self.dir / "live.jpg"
         try:
-            page.screenshot(path=str(path))
+            page.screenshot(path=str(path), type="jpeg", quality=60)
             self.update(live_screenshot_path=storage.relative(path))
         except Exception:
             pass
@@ -144,6 +144,27 @@ class Job:
                 self.live(page)
                 page.wait_for_timeout(1000)
             raise UserTimeout(f"Manual step not completed in time: {message}")
+        finally:
+            self.update(status=JobStatus.PROCESSING.value, awaiting_reason=None, user_action_done=False)
+
+    def wait_choice(self, page: Page, message: str, seconds: int) -> str | None:
+        """Ask the user (dashboard) to choose the report asset; None if they don't within `seconds`."""
+        self.update(status=JobStatus.AWAITING_USER.value, awaiting_reason="report_choice",
+                    status_message=message, user_action_done=False)
+        self.log(message, step="report_choice")
+        deadline = time.monotonic() + seconds
+        try:
+            while time.monotonic() < deadline:
+                req = self.snapshot()
+                if req.cancel_requested:
+                    raise Cancelled()
+                if req.report_asset_id:
+                    return req.report_asset_id
+                if req.user_action_done:
+                    return None
+                self.live(page)
+                page.wait_for_timeout(1000)
+            return None
         finally:
             self.update(status=JobStatus.PROCESSING.value, awaiting_reason=None, user_action_done=False)
 

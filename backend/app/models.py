@@ -17,6 +17,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -85,6 +86,10 @@ class SearchRequest(Base):
     captcha_attempts: Mapped[int] = mapped_column(Integer, default=0)
     user_action_done: Mapped[bool] = mapped_column(Boolean, default=False)
     live_screenshot_path: Mapped[str | None] = mapped_column(String(512))
+    # Which bot agent (tester PC) runs this search; NULL = any agent.
+    agent_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    # Asset whose report to download (the portal allows one report per search).
+    report_asset_id: Mapped[str | None] = mapped_column(String(64))
 
     # Portal identifiers
     search_reference_number: Mapped[str | None] = mapped_column(String(64), index=True)
@@ -200,6 +205,9 @@ class SecurityInterest(Base):
     registration_timestamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     financing_type: Mapped[str | None] = mapped_column(String(128))
     type_of_charge: Mapped[str | None] = mapped_column(String(128))
+    total_secured_amount: Mapped[str | None] = mapped_column(String(64))
+    satisfaction_date: Mapped[date | None] = mapped_column(Date)
+    satisfaction_reason: Mapped[str | None] = mapped_column(Text)
 
     secured_creditor_name: Mapped[str | None] = mapped_column(String(512), index=True)
     creditor_office_name: Mapped[str | None] = mapped_column(String(512))
@@ -309,3 +317,30 @@ class Document(Base):
 
     search_request: Mapped[SearchRequest | None] = relationship(back_populates="documents")
     security_interest: Mapped[SecurityInterest | None] = relationship(back_populates="documents")
+
+
+class Agent(Base):
+    """A bot agent: the worker process running on a tester's PC (real browser, user present to pay)."""
+
+    __tablename__ = "agents"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    hostname: Mapped[str | None] = mapped_column(String(256))
+    browser: Mapped[str | None] = mapped_column(String(64))
+    busy_with: Mapped[str | None] = mapped_column(String(64))
+    first_seen_at: Mapped[datetime] = _now()
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class StoredFile(Base):
+    """File bytes kept in PostgreSQL (STORAGE_BACKEND=db) so the hosted API can serve files that a bot
+    agent saved on another machine (reports, CAPTCHA images, live screenshots)."""
+
+    __tablename__ = "stored_files"
+
+    path: Mapped[str] = mapped_column(String(1024), primary_key=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    content_type: Mapped[str | None] = mapped_column(String(128))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())

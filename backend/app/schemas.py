@@ -16,6 +16,22 @@ class SearchCreate(BaseModel):
         examples=[{"assetCategory": "Immovable", "assetType": "Residential", "SurveyNumber": "123/4",
                    "immovableAssetAddressstate": "Maharashtra"}],
     )
+    agent_id: str | None = Field(None, description="Bot agent (PC) that should run it; default: any agent.")
+
+
+class ReportAssetChoice(BaseModel):
+    asset_id: str = Field(description="Portal asset ID whose report should be downloaded.")
+
+
+class AgentOut(ORM):
+    id: str
+    name: str
+    hostname: str | None
+    browser: str | None
+    busy_with: str | None
+    first_seen_at: datetime
+    last_seen_at: datetime
+    online: bool = False
 
 
 class CaptchaAnswer(BaseModel):
@@ -106,6 +122,9 @@ class SecurityInterestSummary(ORM):
 
 class SecurityInterestOut(SecurityInterestSummary):
     registration_timestamp: datetime | None
+    total_secured_amount: str | None = None
+    satisfaction_date: date | None = None
+    satisfaction_reason: str | None = None
     creditor_office_name: str | None
     creditor_address: dict | None
     attachment_order: dict | None
@@ -138,6 +157,8 @@ class SearchSummary(ORM):
     total_reported: int | None
     result_count: int
     attempts: int
+    agent_id: str | None = None
+    report_asset_id: str | None = None
     error: str | None
     created_at: datetime
     started_at: datetime | None

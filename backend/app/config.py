@@ -18,6 +18,17 @@ class Settings(BaseSettings):
     encryption_key: str = ""
 
     storage_dir: Path = Path("storage")
+    # "local": files only on this machine. "db": also copied into PostgreSQL (needed when the bot agent
+    # runs on a different machine from the API, e.g. API hosted online and agent on a tester's PC).
+    storage_backend: str = "local"
+    # Shared secret a bot agent presents to fetch its configuration from the API (agent setup script).
+    agent_token: str = ""
+    # Name shown in the dashboard for this bot agent (defaults to the computer name).
+    agent_name: str = ""
+    # Record details to open per search (each takes a few seconds); the rest stay in the result list.
+    max_detail_records: int = 50
+    # Seconds to wait for the user to pick which asset's report to download before using the first one.
+    report_choice_seconds: int = 180
 
     # Worker
     portal_base_url: str = "https://www.cersai.org.in/CERSAI"

@@ -6,12 +6,11 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import crypto, portal_fields
+from app import crypto, portal_fields, storage
 from app.db import get_db
 from app.models import ACTIVE_STATUSES, JobLog, JobStatus, SearchRequest
-from app.schemas import CaptchaAnswer, Page, SearchCreate, SearchDetail, SearchSummary
+from app.schemas import CaptchaAnswer, Page, ReportAssetChoice, SearchCreate, SearchDetail, SearchSummary
 from app.services import ingest
-from app.storage import resolve
 
 router = APIRouter(prefix="/searches", tags=["searches"])
 
@@ -62,7 +61,7 @@ def create_search(body: SearchCreate, db: Session = Depends(get_db)):
         if active.params == masked and crypto.merge_sensitive(active.params, active.params_encrypted) == params:
             raise HTTPException(409, {"message": "an identical search is already running", "id": str(active.id)})
 
-    req = SearchRequest(category=body.category, params=masked, params_encrypted=blob,
+    req = SearchRequest(category=body.category, params=masked, params_encrypted=blob, agent_id=body.agent_id,
                         status=JobStatus.PENDING.value, status_message="Queued")
     db.add(req)
     db.flush()
@@ -118,6 +117,20 @@ def user_action_done(search_id: uuid.UUID, db: Session = Depends(get_db)):
     return _detail(req)
 
 
+@router.post("/{search_id}/report-asset", response_model=SearchDetail)
+def choose_report_asset(search_id: uuid.UUID, body: ReportAssetChoice, db: Session = Depends(get_db)):
+    """Pick which matching asset's report to download (the portal allows one report per search)."""
+    req = _get(db, search_id)
+    if req.status not in {s.value for s in ACTIVE_STATUSES}:
+        raise HTTPException(409, "search is not active")
+    if not any(r.asset.portal_asset_id == body.asset_id for r in req.results):
+        raise HTTPException(422, "asset is not one of this search's results")
+    req.report_asset_id = body.asset_id
+    _log(db, req, f"Report asset chosen: {body.asset_id}")
+    db.commit()
+    return _detail(req)
+
+
 @router.post("/{search_id}/cancel", response_model=SearchDetail)
 def cancel(search_id: uuid.UUID, db: Session = Depends(get_db)):
     req = _get(db, search_id)
@@ -142,6 +155,13 @@ def retry(search_id: uuid.UUID, db: Session = Depends(get_db)):
     req.error = None
     req.cancel_requested = False
     req.attempts = 0
+    req.awaiting_reason = None
+    req.captcha_answer = None
+    req.captcha_attempts = 0
+    req.captcha_image_path = None
+    req.user_action_done = False
+    req.report_asset_id = None
+    req.finished_at = None
     _log(db, req, "Manual retry queued")
     db.commit()
     return _detail(req)
@@ -163,8 +183,7 @@ def captcha_image(search_id: uuid.UUID, db: Session = Depends(get_db)):
     req = _get(db, search_id)
     if req.status != JobStatus.AWAITING_CAPTCHA or not req.captcha_image_path:
         raise HTTPException(404, "no CAPTCHA pending")
-    return FileResponse(resolve(req.captcha_image_path), media_type="image/png",
-                        headers={"Cache-Control": "no-store"})
+    return storage.response(req.captcha_image_path, media_type="image/png")
 
 
 @router.get("/{search_id}/screenshot.png", response_class=FileResponse)
@@ -172,5 +191,4 @@ def live_screenshot(search_id: uuid.UUID, db: Session = Depends(get_db)):
     req = _get(db, search_id)
     if not req.live_screenshot_path:
         raise HTTPException(404, "no screenshot yet")
-    return FileResponse(resolve(req.live_screenshot_path), media_type="image/png",
-                        headers={"Cache-Control": "no-store"})
+    return storage.response(req.live_screenshot_path)

@@ -14,7 +14,7 @@ from app.schemas import (
     SecurityInterestSummary,
     Stats,
 )
-from app.storage import resolve
+from app import storage
 
 router = APIRouter(tags=["records"])
 
@@ -105,8 +105,8 @@ def download_document(doc_id: int, db: Session = Depends(get_db)):
     doc = db.get(Document, doc_id)
     if doc is None or not doc.storage_path:
         raise HTTPException(404, "document not available")
-    return FileResponse(resolve(doc.storage_path), filename=doc.filename,
-                        media_type=doc.content_type or "application/octet-stream")
+    return storage.response(doc.storage_path, media_type=doc.content_type or "application/octet-stream",
+                            filename=doc.filename)
 
 
 @router.get("/stats", response_model=Stats)
